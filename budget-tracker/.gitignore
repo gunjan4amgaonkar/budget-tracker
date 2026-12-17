@@ -1,0 +1,17 @@
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+staticfiles/
+.env
+
+# Node
+node_modules/
+dist/
+.env.local
+
+# OS / editor
+.DS_Store
+.vscode/

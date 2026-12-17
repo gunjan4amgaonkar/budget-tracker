@@ -1,0 +1,32 @@
+{
+  "hdfc_style.csv": {
+    "count": 15,
+    "debit_total": "2978.00",
+    "credit_total": "5000.00"
+  },
+  "sbi_style.csv": {
+    "count": 32,
+    "debit_total": "19348.00",
+    "credit_total": "11500.00"
+  },
+  "drcr_style.csv": {
+    "count": 13,
+    "debit_total": "2867.00",
+    "credit_total": "120.00"
+  },
+  "bank_statement_table.pdf": {
+    "count": 32,
+    "debit_total": "19348.00",
+    "credit_total": "11500.00"
+  },
+  "bank_statement_protected.pdf": {
+    "count": 32,
+    "debit_total": "19348.00",
+    "credit_total": "11500.00"
+  },
+  "bank_statement_text.pdf": {
+    "count": 32,
+    "debit_total": "19348.00",
+    "credit_total": "11500.00"
+  }
+}
