@@ -90,3 +90,6 @@ To make new sample files: `python scripts/make_samples.py`.
 - Scanned (image) PDFs are not supported
 - The same payment seen in both a bank statement and a PhonePe export is not matched yet
 - Old `.xls` files must be saved as `.xlsx` or CSV first
+
+## Contributors
+- Ashay Deshpande (@ashaydeshpande31)
