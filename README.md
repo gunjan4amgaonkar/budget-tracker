@@ -90,3 +90,16 @@ To make new sample files: `python scripts/make_samples.py`.
 - Scanned (image) PDFs are not supported
 - The same payment seen in both a bank statement and a PhonePe export is not matched yet
 - Old `.xls` files must be saved as `.xlsx` or CSV first
+
+## Deploying on Render
+
+The repo includes `render.yaml`. In Render choose New > Blueprint and pick this repo; it creates one web service
+(Django serves the built React app) and a Postgres database.
+
+Manual setup instead:
+
+- Build: `pip install -r backend/requirements.txt && cd frontend && npm install && npm run build && cd ../backend && python manage.py collectstatic --noinput && python manage.py makemigrations tracker --noinput && python manage.py migrate --noinput`
+- Start: `cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120`
+- Environment: `PYTHON_VERSION=3.12.8`, `NODE_VERSION=20.18.0`, `DEBUG=0`, `SECRET_KEY=<long random text>`, `DATABASE_URL=<Postgres internal URL>`
+
+Without `DATABASE_URL` the app uses SQLite on Render's temporary disk, so data is lost on every redeploy or restart.
