@@ -18,6 +18,10 @@ if not DEBUG and SECRET_KEY == "dev-only-secret-change-me":
     raise ImproperlyConfigured("Set the SECRET_KEY environment variable when DEBUG is off.")
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,.onrender.com")
+# Render tells the app its own public address; trust it for hosts and for form/admin logins over https.
+RENDER_HOST = os.environ.get("RENDER_EXTERNAL_HOSTNAME", "")
+if RENDER_HOST and RENDER_HOST not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(RENDER_HOST)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -108,5 +112,13 @@ SIMPLE_JWT = {
 # The React app's address(es). In production add your Vercel URL, e.g. https://my-budget.vercel.app
 CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS", "")
+if RENDER_HOST:
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_HOST}")
+
+# Behind Render's https proxy: trust its header so Django knows the request was secure.
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 MAX_STATEMENT_UPLOAD_MB = 10

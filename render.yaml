@@ -1,0 +1,34 @@
+# Render Blueprint: one web service (Django serves the built React app) + one Postgres database.
+databases:
+  - name: budget-tracker-db
+    plan: free
+    databaseName: budget_tracker
+    region: singapore
+
+services:
+  - type: web
+    name: budget-tracker
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: >-
+      pip install -r backend/requirements.txt
+      && cd frontend && npm install && npm run build && cd ..
+      && cd backend && python manage.py collectstatic --noinput
+      && python manage.py makemigrations tracker --noinput
+      && python manage.py migrate --noinput
+    startCommand: cd backend && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: DEBUG
+        value: "0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: budget-tracker-db
+          property: connectionString
