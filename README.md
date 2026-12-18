@@ -96,3 +96,6 @@ To make new sample files: `python scripts/make_samples.py`.
 
 ## Setup notes
 - Clone the repo and install dependencies before running.
+
+## Team
+- Built by Ashay Deshpande and Gunjan Amgaonkar
