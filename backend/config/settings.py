@@ -13,8 +13,8 @@ def env_list(name, default):
 
 
 DEBUG = os.environ.get("DEBUG", "1") == "1"
-SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
-if not DEBUG and SECRET_KEY == "dev-only-secret-change-me":
+SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-secret-key-change-me-in-production-0000")
+if not DEBUG and SECRET_KEY == "dev-only-secret-key-change-me-in-production-0000":
     raise ImproperlyConfigured("Set the SECRET_KEY environment variable when DEBUG is off.")
 
 ALLOWED_HOSTS = env_list("ALLOWED_HOSTS", "localhost,127.0.0.1,.onrender.com")
