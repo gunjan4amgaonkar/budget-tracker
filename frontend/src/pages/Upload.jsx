@@ -36,6 +36,10 @@ export default function Upload() {
   return (
     <>
       <h1 className="text-xl font-semibold">Upload a bank statement</h1>
+      <p className="text-sm text-slate-500">
+        Where to find it: open your bank's app or net banking, go to Accounts, then Statement, pick the dates and download it as PDF or Excel.
+        Upload one file per account, and repeat for each bank. Uploading the same file twice is safe: repeats are skipped.
+      </p>
       <Card>
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">

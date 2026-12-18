@@ -1,4 +1,6 @@
 """End-to-end API tests. Run with:  python manage.py test tracker"""
+import csv
+import io
 import unittest
 from pathlib import Path
 
@@ -9,6 +11,7 @@ except ImportError:  # lets `unittest discover` skip this file when Django isn't
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 SAMPLES = Path(__file__).resolve().parents[3] / "samples"
@@ -103,3 +106,186 @@ class ApiFlowTests(TestCase):
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(r.data["imported"], 1)
         self.assertEqual(self.client.post("/api/transactions/bulk/", body, format="json").data["imported"], 0)
+
+
+class DemoAndDashboardTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        r = self.client.post("/api/auth/register/", {"username": "demo", "password": "Str0ng-pass-123"}, format="json")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
+
+    def test_demo_data_can_be_loaded_once_and_removed(self):
+        self.assertFalse(self.client.get("/api/demo/").json()["loaded"])
+        first = self.client.post("/api/demo/")
+        self.assertEqual(first.status_code, 201)
+        self.assertGreater(first.data["added"], 50)
+        again = self.client.post("/api/demo/")
+        self.assertEqual(again.data["added"], 0)  # never doubled
+        names = {a["name"] for a in self.client.get("/api/accounts/").json()}
+        self.assertIn("HDFC Savings (Demo)", names)
+        self.assertIn("Cash", names)
+
+        removed = self.client.delete("/api/demo/")
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(self.client.get("/api/transactions/").json()["count"], 0)
+        names = {a["name"] for a in self.client.get("/api/accounts/").json()}
+        self.assertEqual(names, {"Cash"})  # the user's own account is untouched
+
+    def test_removing_demo_keeps_the_users_own_transactions(self):
+        self.client.post("/api/demo/")
+        cash = next(a["id"] for a in self.client.get("/api/accounts/").json() if a["name"] == "Cash")
+        r = self.client.post("/api/transactions/", {"account": cash, "date": "2026-01-05", "amount": "50.00",
+                                                     "description": "tea", "type": "expense"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.client.delete("/api/demo/")
+        self.assertEqual(self.client.get("/api/transactions/").json()["count"], 1)
+
+    def test_summary_has_comparison_merchants_and_counts(self):
+        self.client.post("/api/demo/")
+        s = self.client.get("/api/summary/").json()
+        self.assertGreater(s["expense"], 0)
+        self.assertIn("expense", s["previous"])
+        self.assertTrue(s["top_merchants"])
+        self.assertEqual(s["top_merchants"], sorted(s["top_merchants"], key=lambda m: -m["total"]))
+        self.assertGreater(s["counts"]["transactions"], 50)
+        # sample data now includes a few sample budgets so the alerts have something to show
+        self.assertEqual(s["counts"]["budgets"], 4)
+        # the transfer pair between own accounts must not count as spending or income
+        self.assertGreater(s["transfers_out"], 0)
+
+    def test_previous_month_wraps_over_january(self):
+        r = self.client.get("/api/summary/?month=2026-01")
+        self.assertEqual(r.json()["previous"]["month"], "2025-12")
+
+    def test_new_user_summary_is_empty_but_valid(self):
+        s = self.client.get("/api/summary/").json()
+        self.assertEqual(s["counts"], {"transactions": 0, "budgets": 0})
+        self.assertEqual(s["top_merchants"], [])
+
+    def test_demo_needs_login(self):
+        self.assertEqual(APIClient().post("/api/demo/").status_code, 401)
+
+
+class SmartFeatureTests(TestCase):
+    """Goals, bills, alerts and export."""
+
+    def setUp(self):
+        self.client = APIClient()
+        r = self.client.post("/api/auth/register/", {"username": "smart", "password": "Str0ng-pass-123"}, format="json")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
+        self.month = timezone.localdate().strftime("%Y-%m")
+
+    def csv_rows(self, query):
+        r = self.client.get("/api/export/?" + query)
+        self.assertEqual(r.status_code, 200, r.content)
+        return list(csv.reader(io.StringIO(r.content.decode("utf-8-sig"))))
+
+    # ----- goals
+    def test_goal_progress_is_calculated(self):
+        r = self.client.post("/api/goals/", {"name": "Laptop", "target_amount": "60000", "saved_amount": "15000",
+                                              "deadline": "2099-01-01"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        goal = r.json()
+        self.assertEqual(goal["percent"], 25)
+        self.assertEqual(float(goal["remaining"]), 45000)
+        self.assertFalse(goal["done"])
+        self.assertGreater(goal["monthly_needed"], 0)
+
+        done = self.client.patch(f"/api/goals/{goal['id']}/", {"saved_amount": "60000"}, format="json").json()
+        self.assertTrue(done["done"])
+        self.assertEqual(done["percent"], 100)
+
+        self.assertEqual(self.client.delete(f"/api/goals/{goal['id']}/").status_code, 204)
+        self.assertEqual(self.client.get("/api/goals/").json(), [])
+
+    def test_goal_validation(self):
+        bad = self.client.post("/api/goals/", {"name": "x", "target_amount": "0"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        bad = self.client.post("/api/goals/", {"name": "x", "target_amount": "100", "saved_amount": "-5"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+
+    def test_goals_are_private(self):
+        self.client.post("/api/goals/", {"name": "Mine", "target_amount": "100"}, format="json")
+        other = APIClient()
+        r = other.post("/api/auth/register/", {"username": "other", "password": "Str0ng-pass-123"}, format="json")
+        other.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
+        self.assertEqual(other.get("/api/goals/").json(), [])
+
+    # ----- demo data carries budgets and goals too
+    def test_demo_adds_and_removes_budgets_and_goals(self):
+        self.client.post("/api/demo/")
+        self.assertEqual(len(self.client.get("/api/goals/").json()), 3)
+        self.assertGreaterEqual(len(self.client.get("/api/budgets/").json()), 3)
+        self.client.delete("/api/demo/")
+        self.assertEqual(self.client.get("/api/goals/").json(), [])
+        self.assertEqual(self.client.get("/api/budgets/").json(), [])
+
+    def test_a_goal_the_user_edited_survives_removing_demo_data(self):
+        self.client.post("/api/demo/")
+        goal = self.client.get("/api/goals/").json()[0]
+        self.client.patch(f"/api/goals/{goal['id']}/", {"saved_amount": "20000"}, format="json")
+        self.client.delete("/api/demo/")
+        left = self.client.get("/api/goals/").json()
+        self.assertEqual([g["id"] for g in left], [goal["id"]])
+
+    # ----- bills and alerts
+    def test_recurring_bills_are_found_in_demo_data(self):
+        self.client.post("/api/demo/")
+        data = self.client.get("/api/recurring/").json()
+        names = {i["name"] for i in data["items"]}
+        self.assertTrue({"Hostel Rent", "Netflix", "Jio Prepaid", "Groww Sip"} <= names, names)
+        self.assertGreaterEqual(data["monthly_total"], 6500 + 199 + 299 + 1000)
+        self.assertEqual(data["yearly_total"], round(data["monthly_total"] * 12, 2))
+
+    def test_alerts_warn_about_the_over_budget_category(self):
+        self.client.post("/api/demo/")
+        data = self.client.get("/api/alerts/").json()
+        self.assertEqual(data["count"], len(data["alerts"]))
+        self.assertIn("over", [a["level"] for a in data["alerts"]])
+
+    def test_new_user_has_no_alerts_or_bills(self):
+        self.assertEqual(self.client.get("/api/alerts/").json(), {"alerts": [], "count": 0})
+        self.assertEqual(self.client.get("/api/recurring/").json()["items"], [])
+
+    # ----- filters and export
+    def test_amount_filters(self):
+        self.client.post("/api/demo/")
+        results = self.client.get("/api/transactions/?min_amount=1000&max_amount=3000").json()["results"]
+        self.assertTrue(results)
+        for t in results:
+            self.assertTrue(1000 <= float(t["amount"]) <= 3000, t)
+
+    def test_csv_export_matches_the_list(self):
+        self.client.post("/api/demo/")
+        query = f"month={self.month}&type=expense"
+        rows = self.csv_rows(query)
+        self.assertEqual(rows[0], ["Date", "Account", "Description", "Category", "Type", "Money out", "Money in"])
+        listed = self.client.get(f"/api/transactions/?{query}").json()["count"]
+        self.assertEqual(len(rows) - 1, listed)
+        self.assertTrue(all(r[5] for r in rows[1:]))  # expenses are all "money out"
+
+    def test_export_respects_filters(self):
+        self.client.post("/api/demo/")
+        everything = self.csv_rows("")
+        big = self.csv_rows("min_amount=2000")
+        self.assertLess(len(big), len(everything))
+
+    def test_xlsx_export_opens(self):
+        from openpyxl import load_workbook
+
+        self.client.post("/api/demo/")
+        r = self.client.get(f"/api/export/?fmt=xlsx&month={self.month}")
+        self.assertEqual(r.status_code, 200)
+        wb = load_workbook(io.BytesIO(r.content))
+        self.assertEqual(wb.sheetnames, ["Transactions", "Spending by category"])
+        self.assertGreater(wb["Transactions"].max_row, 5)
+
+    def test_export_cannot_run_a_formula(self):
+        cash = next(a["id"] for a in self.client.get("/api/accounts/").json() if a["name"] == "Cash")
+        self.client.post("/api/transactions/", {"account": cash, "date": f"{self.month}-02", "amount": "10",
+                                                 "description": "=HYPERLINK(\"http://x\")", "type": "expense"}, format="json")
+        rows = self.csv_rows("")
+        self.assertTrue(rows[1][2].startswith("'="), rows[1])
+
+    def test_export_needs_login(self):
+        self.assertEqual(APIClient().get("/api/export/").status_code, 401)

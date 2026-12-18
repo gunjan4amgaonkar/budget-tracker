@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
+import { Link } from "react-router-dom";
+import { api, download } from "../api";
+import Icon from "../components/icons.jsx";
 import { useData } from "../data.jsx";
 import { fmtDate, inr } from "../lib";
-import { btn2Cls, btnCls, Card, Empty, ErrorBox, Field, inputCls, Notice } from "../components/ui.jsx";
+import { btn2Cls, btnCls, Card, Empty, EmptyCard, ErrorBox, Field, inputCls, Notice } from "../components/ui.jsx";
 
 const EMPTY_FORM = { account: "", date: new Date().toISOString().slice(0, 10), description: "", amount: "", type: "expense", category: "" };
 
 export default function Transactions() {
-  const { accounts, categories } = useData();
-  const [filters, setFilters] = useState({ month: "", account: "", category: "", type: "", search: "" });
+  const { accounts, categories, version, loadDemo } = useData();
+  const [filters, setFilters] = useState({ month: "", account: "", category: "", type: "", search: "", min_amount: "", max_amount: "" });
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ results: [], count: 0, next: null, previous: null });
   const [similar, setSimilar] = useState(true);
@@ -26,7 +28,7 @@ export default function Transactions() {
         setError("");
       })
       .catch((e) => setError(e.message));
-  }, [filters, page]);
+  }, [filters, page, version]);
 
   useEffect(() => {
     load();
@@ -77,13 +79,23 @@ export default function Transactions() {
 
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  // The file holds every transaction that matches the filters, not just the page on screen.
+  const exportFile = (fmt) => {
+    const name = `transactions-${filters.month || "all"}.${fmt}`;
+    download("/export/", { ...filters, fmt }, name).catch((e) => setError(e.message));
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">Transactions</h1>
-        <button className={`${btnCls} ml-auto`} onClick={() => setAdding((v) => !v)}>
-          {adding ? "Close" : "+ Add cash / manual"}
-        </button>
+        <h1 className="text-xl font-extrabold">Transactions</h1>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button className={btn2Cls} onClick={() => exportFile("csv")} title="Download what is shown (all pages) as CSV"><Icon name="download" size={16} /> CSV</button>
+          <button className={btn2Cls} onClick={() => exportFile("xlsx")} title="Download what is shown (all pages) as an Excel file"><Icon name="download" size={16} /> Excel</button>
+          <button className={btnCls} onClick={() => setAdding((v) => !v)}>
+            <Icon name={adding ? "minus" : "plus"} size={16} /> {adding ? "Close" : "Add cash / manual"}
+          </button>
+        </div>
       </div>
 
       {adding && (
@@ -135,6 +147,15 @@ export default function Transactions() {
           </select>
           <input className={inputCls} placeholder="Search description…" value={filters.search} onChange={(e) => setFilter("search", e.target.value)} />
         </div>
+        <div className="mt-2 grid gap-2 sm:grid-cols-5">
+          <input className={inputCls} type="number" min="0" placeholder="Min amount ₹" value={filters.min_amount} onChange={(e) => setFilter("min_amount", e.target.value)} />
+          <input className={inputCls} type="number" min="0" placeholder="Max amount ₹" value={filters.max_amount} onChange={(e) => setFilter("max_amount", e.target.value)} />
+          {Object.values(filters).some(Boolean) && (
+            <button className={btn2Cls} onClick={() => { setPage(1); setFilters({ month: "", account: "", category: "", type: "", search: "", min_amount: "", max_amount: "" }); }}>
+              Clear filters
+            </button>
+          )}
+        </div>
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-600">
           <input type="checkbox" checked={similar} onChange={(e) => setSimilar(e.target.checked)} />
           When I change a category, apply it to similar transactions too (e.g. every SWIGGY payment)
@@ -144,8 +165,22 @@ export default function Transactions() {
       <ErrorBox>{error}</ErrorBox>
       <Notice>{message}</Notice>
 
-      {data.results.length === 0 ? (
-        <Empty>No transactions match. Upload a statement or change the filters.</Empty>
+      {data.results.length === 0 && !Object.values(filters).some(Boolean) ? (
+        <EmptyCard
+          icon="🧾"
+          title="No transactions yet"
+          actions={
+            <>
+              <Link className={btnCls} to="/upload">Upload a statement</Link>
+              <button className={btn2Cls} onClick={() => loadDemo().catch((e) => setError(e.message))}>Try sample data</button>
+              <button className={btn2Cls} onClick={() => setAdding(true)}>Add a cash expense</button>
+            </>
+          }
+        >
+          Upload a bank statement and every payment shows up here, sorted and categorised automatically.
+        </EmptyCard>
+      ) : data.results.length === 0 ? (
+        <Empty>No transactions match these filters. Try a different month, account or search word.</Empty>
       ) : (
         <Card className="overflow-x-auto p-0">
           <table className="w-full min-w-[720px] text-sm">

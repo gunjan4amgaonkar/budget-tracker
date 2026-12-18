@@ -9,6 +9,8 @@ import Transactions from "./pages/Transactions.jsx";
 import Upload from "./pages/Upload.jsx";
 import Budgets from "./pages/Budgets.jsx";
 import Accounts from "./pages/Accounts.jsx";
+import Bills from "./pages/Bills.jsx";
+import Goals from "./pages/Goals.jsx";
 
 export default function App() {
   const [authed, setAuthed] = useState(Boolean(getTokens().access));
@@ -30,6 +32,8 @@ export default function App() {
             <Route path="transactions" element={<Transactions />} />
             <Route path="upload" element={<Upload />} />
             <Route path="budgets" element={<Budgets />} />
+            <Route path="bills" element={<Bills />} />
+            <Route path="goals" element={<Goals />} />
             <Route path="accounts" element={<Accounts />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

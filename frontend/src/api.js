@@ -69,7 +69,7 @@ async function refreshAccess() {
   }
 }
 
-export async function api(path, { method = "GET", json, form, params, retry = true } = {}) {
+export async function api(path, { method = "GET", json, form, params, retry = true, blob = false } = {}) {
   const url = new URL(`${BASE}/api${path}`, window.location.origin);
   if (params) {
     Object.entries(params).forEach(([k, v]) => {
@@ -95,14 +95,28 @@ export async function api(path, { method = "GET", json, form, params, retry = tr
   }
 
   if (res.status === 401 && retry && access && (await refreshAccess())) {
-    return api(path, { method, json, form, params, retry: false });
+    return api(path, { method, json, form, params, retry: false, blob });
   }
   if (res.status === 401 && access) {
     clearTokens();
     window.dispatchEvent(new Event("bt-logout"));
   }
   if (res.status === 204) return null;
+  if (blob && res.ok) return res.blob();
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+
+/** Downloads a file from the API (the login token has to travel in a header, so a plain link would not work). */
+export async function download(path, params, filename) {
+  const file = await api(path, { params, blob: true });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
 }

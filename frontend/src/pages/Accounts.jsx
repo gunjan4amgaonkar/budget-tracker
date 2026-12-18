@@ -60,11 +60,17 @@ export default function Accounts() {
 
       <ErrorBox>{error}</ErrorBox>
 
+      {accounts.every((a) => a.kind === "cash" || a.name.endsWith(" (Demo)")) && (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          Tip: add your real bank account above, then upload its statement from the Upload page.
+        </p>
+      )}
+
       <Card title="Your accounts" className="divide-y divide-slate-100 p-0">
         {accounts.map((a) => (
           <div key={a.id} className="flex items-center gap-3 px-4 py-3 text-sm">
             <div className="flex-1">
-              <div className="font-medium">{a.name}</div>
+              <div className="font-medium">{a.name}{a.name.endsWith(" (Demo)") && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-800">sample</span>}</div>
               <div className="text-xs text-slate-500">{KINDS[a.kind]}{a.bank ? ` · ${a.bank}` : ""}</div>
             </div>
             <button className="text-xs text-slate-400 hover:text-rose-600" onClick={() => remove(a)}>Delete</button>

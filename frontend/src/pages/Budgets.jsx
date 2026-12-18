@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { useData } from "../data.jsx";
 import { inr, monthLabel, thisMonth } from "../lib";
-import { btn2Cls, Card, ErrorBox, inputCls, Notice } from "../components/ui.jsx";
+import { btn2Cls, btnCls, Card, ErrorBox, inputCls, Notice } from "../components/ui.jsx";
 
 const NOT_BUDGETED = new Set(["Salary & Income", "Transfer"]);
 
 export default function Budgets() {
-  const { categories } = useData();
+  const { categories, version } = useData();
   const [month, setMonth] = useState(thisMonth());
   const [budgets, setBudgets] = useState([]);
   const [drafts, setDrafts] = useState({});
@@ -21,7 +21,7 @@ export default function Budgets() {
         setDrafts({});
       })
       .catch((e) => setError(e.message));
-  }, [month]);
+  }, [month, version]);
 
   useEffect(() => {
     load();
@@ -50,6 +50,28 @@ export default function Budgets() {
     }
   };
 
+  // Starting point for new users: a limit a little above what they spent in this month, rounded up to the next ₹100.
+  const suggest = async () => {
+    setError("");
+    setMessage("");
+    try {
+      const summary = await api("/summary/", { params: { month } });
+      const byName = Object.fromEntries(categories.map((c) => [c.name, c]));
+      let made = 0;
+      for (const row of summary.by_category) {
+        const category = byName[row.name];
+        if (!category || NOT_BUDGETED.has(row.name) || byCategory[category.id]) continue;
+        const limit = Math.ceil((row.total * 1.1) / 100) * 100;
+        await api("/budgets/", { method: "POST", json: { category: category.id, monthly_limit: String(limit) } });
+        made++;
+      }
+      setMessage(made ? `Added ${made} suggested budgets. Change any of them below.` : `No spending found in ${monthLabel(month)} to base budgets on.`);
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
@@ -61,6 +83,18 @@ export default function Budgets() {
       </div>
       <ErrorBox>{error}</ErrorBox>
       <Notice>{message}</Notice>
+
+      {budgets.length === 0 && (
+        <Card>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex-1">
+              <div className="font-medium text-slate-800">No budgets yet</div>
+              <div className="text-slate-500">Type a limit next to a category below, or let the app suggest limits from what you spent in {monthLabel(month)}.</div>
+            </div>
+            <button className={btnCls} onClick={suggest}>Suggest budgets</button>
+          </div>
+        </Card>
+      )}
 
       <Card className="divide-y divide-slate-100 p-0">
         {categories.filter((c) => !NOT_BUDGETED.has(c.name)).map((c) => {

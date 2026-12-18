@@ -1,8 +1,12 @@
-from datetime import date
+import csv
+import io
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
+from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -13,10 +17,12 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from .categorizer import categorize, merchant_key
 from .defaults import setup_new_user
-from .models import Account, Budget, Category, CategoryRule, Transaction
+from .demo import clear_demo, is_loaded, load_demo
+from .insights import build_alerts, detect_recurring
+from .models import Account, Budget, Category, CategoryRule, Goal, Transaction
 from .parsing import ParsedRow, StatementError, parse_amount, parse_date, parse_statement
 from .serializers import (
-    AccountSerializer, BudgetSerializer, CategorySerializer, RegisterSerializer, TransactionSerializer,
+    AccountSerializer, BudgetSerializer, CategorySerializer, GoalSerializer, RegisterSerializer, TransactionSerializer,
 )
 from .services import import_rows
 
@@ -98,26 +104,52 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 # ---------- transactions ----------
 
+def to_decimal(value):
+    try:
+        return Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def to_date(value):
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
+
+
+def filter_transactions(user, p):
+    """The filters shared by the transaction list and the export, so a download always matches what is on screen."""
+    qs = Transaction.objects.filter(user=user).select_related("account", "category")
+    if to_int(p.get("account")):
+        qs = qs.filter(account_id=to_int(p["account"]))
+    if p.get("category") == "none":
+        qs = qs.filter(category__isnull=True)
+    elif to_int(p.get("category")):
+        qs = qs.filter(category_id=to_int(p["category"]))
+    if p.get("type") in ("expense", "income", "transfer"):
+        qs = qs.filter(type=p["type"])
+    if p.get("month"):
+        year, month = parse_month(p["month"])
+        qs = qs.filter(date__year=year, date__month=month)
+    if to_date(p.get("date_from")):
+        qs = qs.filter(date__gte=to_date(p["date_from"]))
+    if to_date(p.get("date_to")):
+        qs = qs.filter(date__lte=to_date(p["date_to"]))
+    if to_decimal(p.get("min_amount")) is not None:
+        qs = qs.filter(amount__gte=to_decimal(p["min_amount"]))
+    if to_decimal(p.get("max_amount")) is not None:
+        qs = qs.filter(amount__lte=to_decimal(p["max_amount"]))
+    if p.get("search"):
+        qs = qs.filter(description__icontains=p["search"].strip())
+    return qs
+
+
 class TransactionViewSet(viewsets.ModelViewSet):
     serializer_class = TransactionSerializer
 
     def get_queryset(self):
-        qs = Transaction.objects.filter(user=self.request.user).select_related("account", "category")
-        p = self.request.query_params
-        if to_int(p.get("account")):
-            qs = qs.filter(account_id=to_int(p["account"]))
-        if p.get("category") == "none":
-            qs = qs.filter(category__isnull=True)
-        elif to_int(p.get("category")):
-            qs = qs.filter(category_id=to_int(p["category"]))
-        if p.get("type") in ("expense", "income", "transfer"):
-            qs = qs.filter(type=p["type"])
-        if p.get("month"):
-            year, month = parse_month(p["month"])
-            qs = qs.filter(date__year=year, date__month=month)
-        if p.get("search"):
-            qs = qs.filter(description__icontains=p["search"].strip())
-        return qs
+        return filter_transactions(self.request.user, self.request.query_params)
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -250,6 +282,21 @@ class SummaryView(APIView):
             elif row and r["type"] == "income":
                 row["income"] = float(r["total"])
 
+        # Same totals for the month before, so the dashboard can say "up 12% from last month".
+        prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+        prev_qs = Transaction.objects.filter(user=user, date__year=prev_year, date__month=prev_month)
+        if account_id:
+            prev_qs = prev_qs.filter(account_id=account_id)
+        prev_totals = {r["type"]: r["total"] for r in prev_qs.values("type").order_by().annotate(total=Sum("amount"))}
+
+        merchants = {}
+        for description, amount in expenses.values_list("description", "amount"):
+            name = merchant_key(description or "") or "OTHER"
+            row = merchants.setdefault(name, {"name": name.title(), "total": 0.0, "count": 0})
+            row["total"] += float(amount)
+            row["count"] += 1
+        top_merchants = sorted(merchants.values(), key=lambda m: -m["total"])[:6]
+
         top = expenses.select_related("account", "category").order_by("-amount")[:5]
         months = [d.strftime("%Y-%m") for d in Transaction.objects.filter(user=user).dates("date", "month", order="DESC")]
 
@@ -268,6 +315,17 @@ class SummaryView(APIView):
                 for t in top
             ],
             "months": months,
+            "previous": {
+                "month": f"{prev_year}-{prev_month:02d}",
+                "expense": float(prev_totals.get("expense") or 0),
+                "income": float(prev_totals.get("income") or 0),
+            },
+            "top_merchants": top_merchants,
+            # Whole-account totals (not just this month): the dashboard uses them to show the getting-started steps.
+            "counts": {
+                "transactions": Transaction.objects.filter(user=user).count(),
+                "budgets": Budget.objects.filter(user=user).count(),
+            },
         })
 
 
@@ -280,6 +338,9 @@ class BudgetViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        serializer.save(is_demo=False)  # once the user edits a sample budget it becomes theirs
 
 
 class BudgetStatusView(APIView):
@@ -302,3 +363,167 @@ class BudgetStatusView(APIView):
                 "percent": round(used / limit * 100, 1) if limit else 0,
             })
         return Response({"month": f"{year}-{month:02d}", "budgets": out})
+
+
+class DemoView(APIView):
+    """Sample data for trying the app. GET = is it loaded, POST = load it, DELETE = remove it again."""
+
+    def get(self, request):
+        return Response({"loaded": is_loaded(request.user)})
+
+    def post(self, request):
+        added = load_demo(request.user)
+        return Response({"loaded": True, "added": added}, status=status.HTTP_201_CREATED if added else status.HTTP_200_OK)
+
+    def delete(self, request):
+        removed = clear_demo(request.user)
+        return Response({"loaded": False, "removed_accounts": removed})
+
+
+# ---------- goals ----------
+
+class GoalViewSet(viewsets.ModelViewSet):
+    serializer_class = GoalSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        return Goal.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        serializer.save(is_demo=False)
+
+
+# ---------- bills, alerts ----------
+
+RECURRING_LOOKBACK_DAYS = 230
+
+
+def recurring_for(user, today):
+    since = today - timedelta(days=RECURRING_LOOKBACK_DAYS)
+    rows = [
+        {"date": d, "amount": float(a), "description": desc, "account": acc, "category": cat}
+        for d, a, desc, acc, cat in Transaction.objects.filter(user=user, type="expense", date__gte=since)
+        .values_list("date", "amount", "description", "account__name", "category__name")
+    ]
+    return detect_recurring(rows, today)
+
+
+class RecurringView(APIView):
+    """Bills and subscriptions found in the user's history (same merchant, same amount, about every month)."""
+
+    def get(self, request):
+        items = recurring_for(request.user, timezone.localdate())
+        monthly = round(sum(i["amount"] for i in items), 2)
+        return Response({"items": items, "monthly_total": monthly, "yearly_total": round(monthly * 12, 2)})
+
+
+class AlertsView(APIView):
+    """Things worth a look right now: budgets close to or over their limit, and bills due or missed."""
+
+    def get(self, request):
+        today = timezone.localdate()
+        spent = {
+            r["category_id"]: r["total"]
+            for r in Transaction.objects.filter(user=request.user, type="expense", date__year=today.year, date__month=today.month)
+            .values("category_id").order_by().annotate(total=Sum("amount"))
+        }
+        budgets = [
+            {"category": b.category.name, "limit": float(b.monthly_limit), "spent": float(spent.get(b.category_id) or 0)}
+            for b in Budget.objects.filter(user=request.user).select_related("category")
+        ]
+        alerts = build_alerts(budgets, recurring_for(request.user, today), today)
+        return Response({"alerts": alerts, "count": len(alerts)})
+
+
+# ---------- export ----------
+
+EXPORT_LIMIT = 50000
+EXPORT_HEADERS = ["Date", "Account", "Description", "Category", "Type", "Money out", "Money in"]
+
+
+def _safe_cell(text):
+    """A spreadsheet runs text that starts with = + - @ as a formula. Prefix those so a bank narration can't."""
+    text = text or ""
+    return "\'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
+def _export_rows(qs):
+    for t in qs.order_by("date", "id")[:EXPORT_LIMIT]:
+        out = float(t.amount) if t.direction == "debit" else None
+        money_in = float(t.amount) if t.direction == "credit" else None
+        yield [
+            t.date, t.account.name, _safe_cell(t.description),
+            t.category.name if t.category else "Uncategorized", t.get_type_display(), out, money_in,
+        ]
+
+
+class ExportView(APIView):
+    """Download the transactions that match the same filters as the list, as CSV or Excel."""
+
+    def get(self, request):
+        p = request.query_params
+        qs = filter_transactions(request.user, p)
+        label = p.get("month") or "all"
+        if p.get("fmt") == "xlsx":
+            return self._xlsx(qs, label)
+        return self._csv(qs, label)
+
+    def _csv(self, qs, label):
+        buffer = io.StringIO()
+        buffer.write("\ufeff")  # lets Excel read the file as UTF-8
+        writer = csv.writer(buffer)
+        writer.writerow(EXPORT_HEADERS)
+        for row in _export_rows(qs):
+            writer.writerow([row[0].isoformat()] + row[1:5] + ["" if v is None else f"{v:.2f}" for v in row[5:]])
+        response = HttpResponse(buffer.getvalue(), content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="transactions-{label}.csv"'
+        return response
+
+    def _xlsx(self, qs, label):
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Transactions"
+        ws.append(EXPORT_HEADERS)
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="047857")
+        for row in _export_rows(qs):
+            ws.append(row)
+        for r in ws.iter_rows(min_row=2, max_col=1):
+            r[0].number_format = "DD-MMM-YYYY"
+        for r in ws.iter_rows(min_row=2, min_col=6, max_col=7):
+            for c in r:
+                c.number_format = "#,##0.00"
+        for letter, width in zip("ABCDEFG", (13, 22, 52, 20, 18, 14, 14)):
+            ws.column_dimensions[letter].width = width
+        ws.freeze_panes = "A2"
+
+        summary = wb.create_sheet("Spending by category")
+        summary.append(["Category", "Spent"])
+        for cell in summary[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="047857")
+        totals = (
+            qs.filter(type="expense").values("category__name").order_by().annotate(total=Sum("amount")).order_by("-total")
+        )
+        for r in totals:
+            summary.append([r["category__name"] or "Uncategorized", float(r["total"])])
+        for r in summary.iter_rows(min_row=2, min_col=2, max_col=2):
+            r[0].number_format = "#,##0.00"
+        summary.column_dimensions["A"].width = 28
+        summary.column_dimensions["B"].width = 16
+
+        stream = io.BytesIO()
+        wb.save(stream)
+        response = HttpResponse(
+            stream.getvalue(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="transactions-{label}.xlsx"'
+        return response

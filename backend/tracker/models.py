@@ -67,9 +67,29 @@ class Budget(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="budgets")
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="budgets")
     monthly_limit = models.DecimalField(max_digits=14, decimal_places=2)
+    is_demo = models.BooleanField(default=False)  # created by the "sample data" button, removed with it
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "category"], name="uniq_budget_per_category")]
+
+
+class Goal(models.Model):
+    """Something the user is saving up for, e.g. a laptop."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="goals")
+    name = models.CharField(max_length=80)
+    emoji = models.CharField(max_length=8, default="🎯", blank=True)
+    target_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    saved_amount = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    deadline = models.DateField(null=True, blank=True)
+    is_demo = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return self.name
 
 
 class CategoryRule(models.Model):

@@ -3,7 +3,10 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
-from .models import Account, Budget, Category, Transaction
+from django.utils import timezone
+
+from .insights import goal_progress
+from .models import Account, Budget, Category, Goal, Transaction
 
 User = get_user_model()
 
@@ -117,4 +120,57 @@ class BudgetSerializer(serializers.ModelSerializer):
     def validate_monthly_limit(self, value):
         if value <= 0:
             raise serializers.ValidationError("Budget must be more than zero.")
+        return value
+
+
+class GoalSerializer(serializers.ModelSerializer):
+    percent = serializers.SerializerMethodField()
+    remaining = serializers.SerializerMethodField()
+    done = serializers.SerializerMethodField()
+    days_left = serializers.SerializerMethodField()
+    monthly_needed = serializers.SerializerMethodField()
+    overdue = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Goal
+        fields = [
+            "id", "name", "emoji", "target_amount", "saved_amount", "deadline",
+            "percent", "remaining", "done", "days_left", "monthly_needed", "overdue",
+        ]
+
+    def _progress(self, obj):
+        return goal_progress(obj.target_amount, obj.saved_amount, obj.deadline, timezone.localdate())
+
+    def get_percent(self, obj):
+        return self._progress(obj)["percent"]
+
+    def get_remaining(self, obj):
+        return self._progress(obj)["remaining"]
+
+    def get_done(self, obj):
+        return self._progress(obj)["done"]
+
+    def get_days_left(self, obj):
+        return self._progress(obj)["days_left"]
+
+    def get_monthly_needed(self, obj):
+        return self._progress(obj)["monthly_needed"]
+
+    def get_overdue(self, obj):
+        return self._progress(obj)["overdue"]
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError("Give the goal a name.")
+        return value
+
+    def validate_target_amount(self, value):
+        if value <= 0:
+            raise serializers.ValidationError("The target must be more than zero.")
+        return value
+
+    def validate_saved_amount(self, value):
+        if value < 0:
+            raise serializers.ValidationError("Saved amount cannot be negative.")
         return value
