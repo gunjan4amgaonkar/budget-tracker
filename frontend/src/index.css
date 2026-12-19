@@ -703,3 +703,32 @@ input, select, textarea { transition: border-color 0.2s, box-shadow 0.2s; }
   html, body { background: #fff !important; color: #000 !important; }
   .dark { --foreground: oklch(0.21 0.02 235); --muted-foreground: oklch(0.47 0.02 235); }
 }
+
+/* ================= upload page (from v0): dropzone, progress bar, success halo ================= */
+@layer components {
+  .dropzone { transition: background-color 300ms ease, box-shadow 300ms ease; }
+  .dropzone:hover,
+  .dropzone:focus-within,
+  .dropzone[data-dragging='true'] {
+    background-color: rgb(var(--accent-rgb) / 0.08);
+    box-shadow: 0 0 56px -20px rgb(var(--glow-1) / 0.8);
+  }
+  .dz-dash { stroke-opacity: 0.55; transition: stroke-opacity 300ms ease; }
+  .dropzone:hover .dz-dash,
+  .dropzone:focus-within .dz-dash,
+  .dropzone[data-dragging='true'] .dz-dash { stroke-opacity: 1; }
+  .dropzone[data-dragging='true'] .dz-dash { animation: dash-march 0.9s linear infinite; }
+
+  .progress-indeterminate { width: 40%; animation: indeterminate 1.4s ease-in-out infinite; }
+
+  .success-halo {
+    box-shadow: 0 0 0 8px rgb(var(--good-rgb) / 0.12), 0 0 44px -6px rgb(var(--good-rgb) / 0.65);
+    animation: halo 2.4s ease-out 1 both;
+  }
+}
+@keyframes dash-march { to { stroke-dashoffset: -30; } }
+@keyframes indeterminate { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes halo {
+  0% { box-shadow: 0 0 0 0 rgb(var(--good-rgb) / 0.4), 0 0 0 -6px rgb(var(--good-rgb) / 0); }
+  100% { box-shadow: 0 0 0 8px rgb(var(--good-rgb) / 0.12), 0 0 44px -6px rgb(var(--good-rgb) / 0.65); }
+}

@@ -24,7 +24,7 @@ export const iconButton =
   'relative inline-flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-brand/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/70 aria-expanded:bg-brand/10 aria-expanded:text-foreground'
 
 export const primaryButton =
-  'btn-glow inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-linear-to-r from-glow-1 to-glow-2 px-5 text-sm font-semibold text-on-brand transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background'
+  'btn-glow inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-linear-to-r from-glow-1 to-glow-2 px-5 text-sm font-semibold text-on-brand transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-45 disabled:shadow-none'
 
 export const TONE_STYLES: Record<Tone | 'brand', { dot: string; soft: string }> = {
   danger: { dot: 'bg-danger', soft: 'bg-danger/15 text-danger' },
