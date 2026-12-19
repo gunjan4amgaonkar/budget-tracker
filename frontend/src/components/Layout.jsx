@@ -1,20 +1,11 @@
-import { useState } from "react";
-import { Link, NavLink, Outlet } from "react-router-dom";
-import { clearTokens } from "../api";
+import { useEffect, useState } from "react";
+import { Outlet, useLocation } from "react-router-dom";
+import { api, clearTokens } from "../api";
 import { useData } from "../data.jsx";
-import AlertsBell from "./AlertsBell.jsx";
+import { SiteHeader } from "./dash/site-header";
 import Icon from "./icons.jsx";
-import ThemeMenu from "./ThemeMenu.jsx";
 
-const links = [
-  ["/", "Dashboard", "home"],
-  ["/transactions", "Transactions", "list"],
-  ["/upload", "Upload", "upload"],
-  ["/budgets", "Budgets", "pie"],
-  ["/bills", "Bills", "repeat"],
-  ["/goals", "Goals", "target"],
-  ["/accounts", "Accounts", "wallet"],
-];
+const TONE = { danger: "danger", warning: "warn", info: "info" };
 
 function DemoBanner() {
   const { hasDemo, removeDemo } = useData();
@@ -30,8 +21,8 @@ function DemoBanner() {
     }
   };
   return (
-    <div className="no-print border-b border-amber-200 bg-amber-50">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-2 text-sm text-amber-900">
+    <div className="no-print border-b border-hairline bg-warn/10">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2 text-sm text-warn md:px-6">
         <Icon name="sparkle" size={16} />
         <span>You are looking at <b>sample data</b>, not your own money.</span>
         <button onClick={remove} disabled={busy} className="ml-auto font-semibold underline disabled:opacity-50">
@@ -43,44 +34,33 @@ function DemoBanner() {
 }
 
 export default function Layout({ onLogout }) {
+  const { version } = useData();
+  const { pathname } = useLocation();
+  const [alerts, setAlerts] = useState([]);
+
+  // The bell refreshes after every change (version) and whenever you open another page.
+  useEffect(() => {
+    let cancelled = false;
+    api("/alerts/")
+      .then((d) => !cancelled && setAlerts(d.alerts.map((a) => ({ id: `${a.kind}-${a.title}`, tone: TONE[a.severity] || "info", title: a.title, detail: a.detail }))))
+      .catch(() => !cancelled && setAlerts([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [version, pathname]);
+
   const logout = () => {
     clearTokens();
     onLogout();
   };
+
   return (
-    <div className="min-h-screen">
-      <header className="app-header no-print">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
-          <Link to="/" className="flex items-center gap-2.5">
-            <span className="logo-mark">₹</span>
-            <span className="gradient-text text-lg font-extrabold tracking-tight">Budget Tracker</span>
-          </Link>
-          <nav className="order-last -mx-1 flex w-full gap-1 overflow-x-auto px-1 pb-1 md:order-none md:mx-0 md:w-auto md:flex-1 md:px-0 md:pb-0">
-            {links.map(([to, label, icon]) => (
-              <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
-                <Icon name={icon} size={16} />
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-1 md:ml-0">
-            <AlertsBell />
-            <ThemeMenu />
-            <button
-              onClick={logout}
-              className="grid h-9 w-9 place-items-center rounded-xl text-slate-600 transition hover:bg-emerald-100 hover:text-slate-900"
-              aria-label="Log out"
-              title="Log out"
-            >
-              <Icon name="logout" />
-            </button>
-          </div>
-        </div>
-      </header>
+    <>
+      <SiteHeader alerts={alerts} onLogout={logout} />
       <DemoBanner />
-      <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+      <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
         <Outlet />
       </main>
-    </div>
+    </>
   );
 }

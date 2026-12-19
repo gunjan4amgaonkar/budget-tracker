@@ -16,13 +16,16 @@ export function spotlight(e) {
   el.style.setProperty("--my", `${e.clientY - box.top}px`);
 }
 
-export function Card({ title, action, children, className = "", spin = false }) {
+export function Card({ title, subtitle, action, children, className = "", spin = false }) {
   const padding = /(^|\s)p-\d/.test(className) ? "" : "p-4";
   return (
     <section onMouseMove={spotlight} className={`glow-card ${padding} ${spin ? "glow-spin" : ""} ${className}`}>
       {(title || action) && (
-        <div className="mb-3 flex items-center justify-between gap-2">
-          {title && <h2 className="text-sm font-bold tracking-wide text-slate-700">{title}</h2>}
+        <div className="mb-3 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {title && <h2 className="text-sm font-bold tracking-wide text-slate-700">{title}</h2>}
+            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+          </div>
           {action}
         </div>
       )}
@@ -146,7 +149,7 @@ export function Field({ label, children }) {
 }
 
 /** Small "up 12% from Nov" note. `goodWhen` says whether a rise is good (income) or bad (spending). */
-export function Delta({ change, label, goodWhen = "down" }) {
+export function Delta({ change, label, goodWhen = "down", unit = "%" }) {
   if (change === null || change === undefined) return <span>No data for {label}</span>;
   if (change === 0) return <span>Same as {label}</span>;
   const up = change > 0;
@@ -154,10 +157,20 @@ export function Delta({ change, label, goodWhen = "down" }) {
   return (
     <span>
       <span className={`font-semibold ${good ? "text-emerald-600" : "text-rose-600"}`}>
-        {up ? "▲" : "▼"} {Math.abs(change)}%
+        {up ? "▲" : "▼"} {Math.abs(change)}{unit}
       </span>{" "}
       vs {label}
     </span>
+  );
+}
+
+/** A thin gradient progress bar. Screen readers get the percentage through the progressbar role. */
+export function ProgressBar({ value, label }) {
+  const pct = Math.max(0, Math.min(100, Number(value) || 0));
+  return (
+    <div role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+      <div className="bar-gradient h-full rounded-full transition-[width] duration-700" style={{ width: `${pct}%` }} />
+    </div>
   );
 }
 
