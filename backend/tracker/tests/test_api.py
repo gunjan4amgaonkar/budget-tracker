@@ -289,3 +289,53 @@ class SmartFeatureTests(TestCase):
 
     def test_export_needs_login(self):
         self.assertEqual(APIClient().get("/api/export/").status_code, 401)
+
+
+class ForgotPasswordTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        r = self.client.post("/api/auth/register/", {"username": "Riya", "password": "Str0ng-pass-123"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        self.code = r.data["recovery_code"]
+        self.access = r.data["access"]
+
+    def forgot(self, **kw):
+        body = {"username": "riya", "code": self.code, "new_password": "Brand-new-pass-77"}
+        body.update(kw)
+        return APIClient().post("/api/auth/forgot/", body, format="json")
+
+    def test_register_returns_a_code_and_the_logged_in_user_can_read_it_again(self):
+        self.assertRegex(self.code, r"^[A-Z2-7]{4}(-[A-Z2-7]{4}){3}$")
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION="Bearer " + self.access)
+        self.assertEqual(c.get("/api/auth/recovery-code/").json()["code"], self.code)
+        self.assertEqual(APIClient().get("/api/auth/recovery-code/").status_code, 401)
+
+    def test_reset_with_the_right_code_sets_the_new_password(self):
+        r = self.forgot(code=self.code.lower().replace("-", " "))  # case, spaces and dashes do not matter
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertIn("access", r.data)
+        self.assertNotEqual(r.data["recovery_code"], self.code)
+        ok = APIClient().post("/api/auth/login/", {"username": "Riya", "password": "Brand-new-pass-77"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+        old = APIClient().post("/api/auth/login/", {"username": "Riya", "password": "Str0ng-pass-123"}, format="json")
+        self.assertEqual(old.status_code, 401)
+
+    def test_a_code_works_only_once(self):
+        self.assertEqual(self.forgot().status_code, 200)
+        self.assertEqual(self.forgot(new_password="Another-pass-88").status_code, 400)
+
+    def test_wrong_code_or_unknown_user_gets_the_same_message(self):
+        a = self.forgot(code="AAAA-BBBB-CCCC-DDDD")
+        b = self.forgot(username="nobody")
+        self.assertEqual((a.status_code, b.status_code), (400, 400))
+        self.assertEqual(a.json()["detail"], b.json()["detail"])
+
+    def test_weak_new_password_is_refused_and_keeps_the_code_valid(self):
+        self.assertEqual(self.forgot(new_password="12345678").status_code, 400)
+        self.assertEqual(self.forgot().status_code, 200)
+
+    def test_guessing_is_locked_after_five_wrong_tries(self):
+        for _ in range(5):
+            self.assertEqual(self.forgot(code="AAAA-BBBB-CCCC-DDDD").status_code, 400)
+        self.assertEqual(self.forgot().status_code, 429)

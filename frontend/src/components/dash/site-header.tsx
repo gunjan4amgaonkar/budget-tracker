@@ -5,6 +5,7 @@ import {
   Check,
   LayoutDashboard,
   Landmark,
+  KeyRound,
   LogOut,
   Moon,
   Palette,
@@ -73,7 +74,7 @@ function MenuLabel({ children }: { children: string }) {
   return <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{children}</p>
 }
 
-export function SiteHeader({ alerts, onLogout }: { alerts: Alert[]; onLogout: () => void }) {
+export function SiteHeader({ alerts, onLogout, onRecovery }: { alerts: Alert[]; onLogout: () => void; onRecovery?: () => void }) {
   const { mode, setMode, accent, setAccent } = useTheme()
 
   return (
@@ -170,6 +171,12 @@ export function SiteHeader({ alerts, onLogout }: { alerts: Alert[]; onLogout: ()
 
             </div>
           </PopoverMenu>
+
+          {onRecovery ? (
+            <button type="button" className={iconButton} aria-label="Recovery code" title="Recovery code" onClick={onRecovery}>
+              <KeyRound className="size-5" aria-hidden="true" />
+            </button>
+          ) : null}
 
           <button type="button" className={iconButton} aria-label="Log out" onClick={onLogout}>
             <LogOut className="size-5" aria-hidden="true" />

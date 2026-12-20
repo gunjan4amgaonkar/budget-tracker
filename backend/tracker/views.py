@@ -5,6 +5,9 @@ from decimal import Decimal, InvalidOperation
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Sum
 from django.http import HttpResponse
 from django.utils import timezone
@@ -15,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from . import recovery
 from .categorizer import categorize, merchant_key
 from .defaults import setup_new_user
 from .demo import clear_demo, is_loaded, load_demo
@@ -68,9 +72,64 @@ class RegisterView(APIView):
         setup_new_user(user)
         refresh = RefreshToken.for_user(user)
         return Response(
-            {"access": str(refresh.access_token), "refresh": str(refresh), "user": {"username": user.username}},
+            {
+                "access": str(refresh.access_token), "refresh": str(refresh), "user": {"username": user.username},
+                "recovery_code": recovery.make_code(settings.SECRET_KEY, user.pk, user.password),
+            },
             status=status.HTTP_201_CREATED,
         )
+
+
+FORGOT_MAX_TRIES = 5
+FORGOT_WINDOW_SECONDS = 60 * 60
+
+
+class ForgotPasswordView(APIView):
+    """Reset a password with the recovery code shown at sign-up. Sends back a new code, since the old one is now used."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        username = str(request.data.get("username") or "").strip()
+        typed = str(request.data.get("code") or "")
+        new_password = str(request.data.get("new_password") or "")
+        if not username or not typed or not new_password:
+            return Response({"detail": "Fill in your username, recovery code and a new password."}, status=400)
+
+        # Guessing is capped per username (not per IP, which a client could fake behind a proxy).
+        key = "forgot:" + username.lower()[:150]
+        tries = cache.get(key, 0)
+        if tries >= FORGOT_MAX_TRIES:
+            return Response({"detail": "Too many wrong tries. Please wait an hour and try again."}, status=429)
+
+        user = User.objects.filter(username__iexact=username, is_active=True).first()
+        hash_to_check = user.password if user else "!"
+        ok = recovery.matches(settings.SECRET_KEY, user.pk if user else 0, hash_to_check, typed) and user is not None
+        if not ok:
+            cache.set(key, tries + 1, FORGOT_WINDOW_SECONDS)
+            return Response({"detail": "That username and recovery code don't match."}, status=400)
+
+        try:
+            validate_password(new_password, user)
+        except DjangoValidationError as e:
+            return Response({"detail": " ".join(e.messages)}, status=400)
+
+        user.set_password(new_password)
+        user.save(update_fields=["password"])
+        cache.delete(key)
+        refresh = RefreshToken.for_user(user)
+        return Response({
+            "access": str(refresh.access_token), "refresh": str(refresh), "user": {"username": user.username},
+            "recovery_code": recovery.make_code(settings.SECRET_KEY, user.pk, user.password),
+        })
+
+
+class RecoveryCodeView(APIView):
+    """The signed-in user's current recovery code (so existing accounts can look it up and save it)."""
+
+    def get(self, request):
+        return Response({"code": recovery.make_code(settings.SECRET_KEY, request.user.pk, request.user.password)})
 
 
 class MeView(APIView):

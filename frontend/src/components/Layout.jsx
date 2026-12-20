@@ -4,6 +4,7 @@ import { api, clearTokens } from "../api";
 import { useData } from "../data.jsx";
 import { SiteHeader } from "./dash/site-header";
 import Icon from "./icons.jsx";
+import RecoveryDialog from "./RecoveryDialog.jsx";
 
 const TONE = { danger: "danger", warning: "warn", info: "info" };
 
@@ -37,6 +38,7 @@ export default function Layout({ onLogout }) {
   const { version } = useData();
   const { pathname } = useLocation();
   const [alerts, setAlerts] = useState([]);
+  const [showRecovery, setShowRecovery] = useState(false);
 
   // The bell refreshes after every change (version) and whenever you open another page.
   useEffect(() => {
@@ -56,11 +58,12 @@ export default function Layout({ onLogout }) {
 
   return (
     <>
-      <SiteHeader alerts={alerts} onLogout={logout} />
+      <SiteHeader alerts={alerts} onLogout={logout} onRecovery={() => setShowRecovery(true)} />
       <DemoBanner />
       <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
         <Outlet />
       </main>
+      {showRecovery ? <RecoveryDialog onClose={() => setShowRecovery(false)} /> : null}
     </>
   );
 }

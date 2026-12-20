@@ -1,4 +1,4 @@
-﻿from django.urls import include, path
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -16,6 +16,8 @@ urlpatterns = [
     path("auth/login/", TokenObtainPairView.as_view()),
     path("auth/refresh/", TokenRefreshView.as_view()),
     path("auth/me/", views.MeView.as_view()),
+    path("auth/forgot/", views.ForgotPasswordView.as_view()),
+    path("auth/recovery-code/", views.RecoveryCodeView.as_view()),
     path("import/", views.ImportView.as_view()),
     path("summary/", views.SummaryView.as_view()),
     path("demo/", views.DemoView.as_view()),
