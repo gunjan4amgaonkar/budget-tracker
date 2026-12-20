@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
 import { LoaderCircle, Mic, SendHorizontal, Volume2, VolumeX, X } from "lucide-react";
 import { api } from "../../api";
 import { cn } from "@/lib/utils";
@@ -25,6 +24,48 @@ const PAGE_CHIPS = {
   "/budgets": ["budget", "afford", "spend"],
   "/bills": ["bills", "afford", "spend"],
   "/goals": ["goal", "afford", "bills"],
+};
+
+// Before login Noto can't see anyone's money, so it answers a few fixed questions about the app.
+const GUEST = {
+  what: {
+    q: { en: "What can Noto do?", hi: "नोटो क्या कर सकता है?", mr: "नोटो काय करू शकतो?" },
+    a: {
+      en: "After you log in, I can explain why your spending changed, tell you if you can afford something, list bills due soon, show which budget is close to its limit and when you'll reach a savings goal.",
+      hi: "लॉगिन के बाद मैं बता सकता हूँ कि खर्च क्यों बदला, कोई चीज़ खरीदना ठीक रहेगा या नहीं, कौन से बिल आने वाले हैं, कौन सा बजट सीमा के पास है और बचत लक्ष्य कब पूरा होगा।",
+      mr: "लॉगिन केल्यानंतर मी सांगू शकतो की खर्च का बदलला, एखादी गोष्ट परवडेल का, कोणती बिले येणार आहेत, कोणते बजेट मर्यादेजवळ आहे आणि बचतीचे ध्येय कधी पूर्ण होईल.",
+    },
+  },
+  signup: {
+    q: { en: "How do I sign up?", hi: "साइन अप कैसे करूँ?", mr: "साइन अप कसे करायचे?" },
+    a: {
+      en: "Choose Register, pick a username and a password of at least 8 characters, and you're in. You'll then get a recovery code. Save it somewhere safe.",
+      hi: "Register चुनें, एक यूज़रनेम और कम से कम 8 अक्षरों का पासवर्ड रखें, बस। फिर आपको एक रिकवरी कोड मिलेगा, उसे सुरक्षित रखें।",
+      mr: "Register निवडा, युजरनेम आणि किमान 8 अक्षरांचा पासवर्ड ठेवा, झाले. नंतर तुम्हाला रिकव्हरी कोड मिळेल, तो सुरक्षित ठेवा.",
+    },
+  },
+  forgot: {
+    q: { en: "I forgot my password", hi: "मैं पासवर्ड भूल गया", mr: "मी पासवर्ड विसरलो" },
+    a: {
+      en: "Tap Forgot password on the login form. Enter your username, the recovery code you saved when you registered, and a new password.",
+      hi: "लॉगिन फ़ॉर्म पर Forgot password दबाएँ। अपना यूज़रनेम, रजिस्टर करते समय सेव किया रिकवरी कोड और नया पासवर्ड डालें।",
+      mr: "लॉगिन फॉर्मवर Forgot password दाबा. तुमचे युजरनेम, नोंदणीच्या वेळी जतन केलेला रिकव्हरी कोड आणि नवीन पासवर्ड टाका.",
+    },
+  },
+  safe: {
+    q: { en: "Is my data private?", hi: "क्या मेरा डेटा निजी है?", mr: "माझा डेटा खाजगी आहे का?" },
+    a: {
+      en: "Each account only sees its own transactions. Noto only reads your numbers to answer your questions and never changes them.",
+      hi: "हर अकाउंट सिर्फ़ अपने लेन-देन देखता है। नोटो आपके सवालों का जवाब देने के लिए ही आँकड़े पढ़ता है और उन्हें बदलता नहीं।",
+      mr: "प्रत्येक खाते फक्त स्वतःचे व्यवहार पाहते. नोटो फक्त तुमच्या प्रश्नांना उत्तर देण्यासाठी आकडे वाचतो आणि ते बदलत नाही.",
+    },
+  },
+};
+const GUEST_KEYS = ["what", "signup", "forgot", "safe"];
+const GUEST_FALLBACK = {
+  en: "I can answer questions about your own money once you log in. For now, try one of the questions below.",
+  hi: "लॉगिन करने के बाद मैं आपके पैसों के बारे में जवाब दे सकूँगा। अभी नीचे के सवालों में से कोई चुनें।",
+  mr: "लॉगिन केल्यानंतर मी तुमच्या पैशांबद्दल उत्तर देऊ शकेन. सध्या खालीलपैकी एखादा प्रश्न निवडा.",
 };
 
 const clean = (text) => text.replace(/\*\*/g, "").replace(/^#+\s*/gm, "");
@@ -55,8 +96,7 @@ function Typed({ text, animate, onTalking }) {
   return <>{text.slice(0, shown)}</>;
 }
 
-export default function ChatWidget() {
-  const { pathname } = useLocation();
+export default function ChatWidget({ guest = false, pathname = "/" }) {
   const [open, setOpen] = useState(false);
   const [lang, setLang] = useState("en");
   const [messages, setMessages] = useState([]); // { role: "user" | "assistant" | "error", text, fresh? }
@@ -72,7 +112,7 @@ export default function ChatWidget() {
   const hasMic = typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const hasVoice = typeof window !== "undefined" && "speechSynthesis" in window;
 
-  const chips = (PAGE_CHIPS[pathname] || PAGE_CHIPS["/"]).map((key) => CHIPS[key][lang]);
+  const chips = guest ? GUEST_KEYS.map((k) => GUEST[k].q[lang]) : (PAGE_CHIPS[pathname] || PAGE_CHIPS["/"]).map((key) => CHIPS[key][lang]);
   const mood = busy ? "thinking" : talking ? "speaking" : "idle";
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages, busy, open]);
@@ -111,6 +151,13 @@ export default function ChatWidget() {
     const history = messages.filter((m) => m.role !== "error").slice(-6).map((m) => ({ role: m.role, text: m.text }));
     setMessages((m) => [...m.map((x) => ({ ...x, fresh: false })), { role: "user", text }]);
     setInput("");
+    if (guest) {
+      const hit = GUEST_KEYS.find((k) => Object.values(GUEST[k].q).includes(text));
+      const reply = hit ? GUEST[hit].a[lang] : GUEST_FALLBACK[lang];
+      setMessages((m) => [...m, { role: "assistant", text: reply, fresh: true }]);
+      if (speakOn) speak(reply);
+      return;
+    }
     setBusy(true);
     try {
       const data = await api("/assistant/chat/", { method: "POST", json: { message: text, history } });
@@ -160,7 +207,7 @@ export default function ChatWidget() {
             <Mascot size={52} mood={mood} />
             <div className="min-w-0 flex-1">
               <h2 className="text-base font-bold leading-tight">Noto</h2>
-              <p className="truncate text-xs text-muted-foreground">{mood === "thinking" ? "Thinking…" : "Ask me about your money"}</p>
+              <p className="truncate text-xs text-muted-foreground">{mood === "thinking" ? "Thinking…" : guest ? "Ask me about the app" : "Ask me about your money"}</p>
             </div>
             <div role="group" aria-label="Language" className="flex overflow-hidden rounded-lg border border-hairline text-xs font-semibold">
               {Object.entries(LANGS).map(([key, l]) => (
@@ -183,7 +230,7 @@ export default function ChatWidget() {
           </header>
 
           <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" aria-live="polite">
-            <div className="max-w-[88%] rounded-2xl rounded-tl-sm border border-hairline bg-surface px-3.5 py-2.5 text-sm leading-relaxed">{LANGS[lang].greeting}</div>
+            <div className="max-w-[88%] rounded-2xl rounded-tl-sm border border-hairline bg-surface px-3.5 py-2.5 text-sm leading-relaxed">{guest ? GUEST_FALLBACK[lang] : LANGS[lang].greeting}</div>
             {messages.map((m, i) => (
               <div key={i} className={cn("flex", m.role === "user" && "justify-end")}>
                 <div
@@ -237,7 +284,7 @@ export default function ChatWidget() {
       <div className="fixed bottom-4 right-4 z-50 flex items-end gap-2">
         {bubble && !open ? (
           <div role="status" className="noto-bubble mb-2 max-w-[11rem] rounded-2xl rounded-br-sm border border-hairline bg-background px-3 py-2 text-xs font-medium shadow-lg">
-            New: ask me anything about your money
+            {guest ? "Hi! Ask me how this app works" : "New: ask me anything about your money"}
           </div>
         ) : null}
         <button type="button" onClick={toggle} aria-expanded={open} aria-label={open ? "Close chat with Noto" : "Open chat with Noto"}

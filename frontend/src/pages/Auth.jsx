@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, setTokens } from "../api";
 import Icon from "../components/icons.jsx";
+import ChatWidget from "../components/assistant/ChatWidget.jsx";
 import RecoveryCode from "../components/RecoveryCode.jsx";
 import ThemeMenu from "../components/ThemeMenu.jsx";
 import { btnCls, ErrorBox, Field, inputCls, spotlight } from "../components/ui.jsx";
@@ -184,6 +185,7 @@ export default function Auth({ onDone, initialMode = "login" }) {
         </form>
         )}
       </div>
+      <ChatWidget guest />
     </div>
   );
 }

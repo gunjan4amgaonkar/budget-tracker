@@ -64,7 +64,7 @@ export default function Layout({ onLogout }) {
       <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
         <Outlet />
       </main>
-      <ChatWidget />
+      <ChatWidget pathname={pathname} />
       {showRecovery ? <RecoveryDialog onClose={() => setShowRecovery(false)} /> : null}
     </>
   );
