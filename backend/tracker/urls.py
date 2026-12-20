@@ -23,6 +23,7 @@ urlpatterns = [
     path("demo/", views.DemoView.as_view()),
     path("recurring/", views.RecurringView.as_view()),
     path("alerts/", views.AlertsView.as_view()),
+    path("assistant/chat/", views.AssistantChatView.as_view()),
     path("export/", views.ExportView.as_view()),
     # These must come before the router, otherwise "bulk" / "status" would be read as an id.
     path("transactions/bulk/", views.BulkTransactionsView.as_view()),

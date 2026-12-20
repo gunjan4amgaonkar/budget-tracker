@@ -104,6 +104,10 @@ REST_FRAMEWORK = {
     "PAGE_SIZE": 50,
 }
 
+# The chat assistant (Noto) talks to Google's Gemini. Leave the key empty and the chat says it isn't switched on.
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(hours=1),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=14),

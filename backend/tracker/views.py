@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -18,7 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from . import recovery
+from . import ai, assistant_core, assistant_data, recovery
 from .categorizer import categorize, merchant_key
 from .defaults import setup_new_user
 from .demo import clear_demo, is_loaded, load_demo
@@ -468,6 +469,51 @@ def recurring_for(user, today):
         .values_list("date", "amount", "description", "account__name", "category__name")
     ]
     return detect_recurring(rows, today)
+
+
+ASSISTANT_MAX_MESSAGE = 500
+ASSISTANT_MAX_HISTORY = 6
+ASSISTANT_PER_HOUR = 40
+
+
+class AssistantChatView(APIView):
+    """Chat with Noto. Read-only: it answers from the user's own numbers and never changes any data."""
+
+    def post(self, request):
+        if not settings.GEMINI_API_KEY:
+            return Response({"detail": "The assistant isn't switched on yet. The site owner needs to add a GEMINI_API_KEY."}, status=503)
+
+        message = str(request.data.get("message") or "").strip()
+        if not message:
+            return Response({"detail": "Type a question first."}, status=400)
+        if len(message) > ASSISTANT_MAX_MESSAGE:
+            return Response({"detail": f"Please keep the question under {ASSISTANT_MAX_MESSAGE} characters."}, status=400)
+
+        history = []
+        raw = request.data.get("history")
+        for item in (raw if isinstance(raw, list) else [])[-ASSISTANT_MAX_HISTORY:]:
+            if isinstance(item, dict) and item.get("role") in ("user", "assistant") and isinstance(item.get("text"), str) and item["text"].strip():
+                history.append({"role": item["role"], "text": item["text"].strip()[:1000]})
+        while history and history[0]["role"] != "user":
+            history.pop(0)
+
+        key = f"assistant:{request.user.pk}"
+        used = cache.get(key, 0)
+        if used >= ASSISTANT_PER_HOUR:
+            return Response({"detail": "You've asked a lot of questions this hour. Please try again a bit later."}, status=429)
+        cache.set(key, used + 1, 60 * 60)
+
+        today = timezone.localdate()
+        facts = assistant_data.collect(request.user, today, recurring_for(request.user, today))
+        system = assistant_data.SYSTEM_PROMPT + "\nFACTS (JSON):\n" + json.dumps(facts, ensure_ascii=False)
+        try:
+            reply = ai.ask(
+                settings.GEMINI_API_KEY, settings.GEMINI_MODEL, system, history, message,
+                assistant_data.TOOL_DECLARATIONS, assistant_data.make_tools(facts, today),
+            )
+        except ai.AssistantError as e:
+            return Response({"detail": e.message}, status=e.status)
+        return Response({"reply": reply})
 
 
 class RecurringView(APIView):

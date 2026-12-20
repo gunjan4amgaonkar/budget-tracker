@@ -732,3 +732,26 @@ input, select, textarea { transition: border-color 0.2s, box-shadow 0.2s; }
   0% { box-shadow: 0 0 0 0 rgb(var(--good-rgb) / 0.4), 0 0 0 -6px rgb(var(--good-rgb) / 0); }
   100% { box-shadow: 0 0 0 8px rgb(var(--good-rgb) / 0.12), 0 0 44px -6px rgb(var(--good-rgb) / 0.65); }
 }
+
+/* ================= Noto, the chat assistant mascot ================= */
+.noto { display: block; overflow: visible; }
+.noto-body { fill: rgb(var(--accent-rgb)); }
+.noto-frame { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.4; }
+.noto-badge { fill: rgb(255 255 255 / 0.9); }
+.noto-rupee { fill: rgb(var(--accent-rgb)); font: 700 12px sans-serif; }
+.noto-white { fill: #fff; }
+.noto-pupil { fill: #10202a; transition: cx 0.12s ease-out, cy 0.12s ease-out; }
+.noto-cheek { fill: rgb(255 255 255 / 0.28); }
+.noto-smile { fill: none; stroke: #10202a; stroke-width: 2.6; stroke-linecap: round; }
+.noto-mouth-open { fill: #10202a; transform-box: fill-box; transform-origin: center; }
+.noto-speaking .noto-mouth-open { animation: noto-talk 0.28s ease-in-out infinite alternate; }
+.noto-eye { transform-box: fill-box; transform-origin: center; animation: noto-blink 5.5s infinite; }
+.noto-eye + .noto-eye { animation-delay: 0.02s; }
+.noto-launcher .noto { animation: noto-bob 3.2s ease-in-out infinite; }
+.noto-bubble { animation: pop 0.35s ease-out both; }
+@keyframes noto-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.08); } }
+@keyframes noto-talk { from { transform: scaleY(0.35); } to { transform: scaleY(1.15); } }
+@keyframes noto-bob { 0%, 100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(-3px) rotate(1.5deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .noto-eye, .noto-launcher .noto, .noto-speaking .noto-mouth-open, .noto-bubble { animation: none; }
+}

@@ -339,3 +339,56 @@ class ForgotPasswordTests(TestCase):
         for _ in range(5):
             self.assertEqual(self.forgot(code="AAAA-BBBB-CCCC-DDDD").status_code, 400)
         self.assertEqual(self.forgot().status_code, 429)
+
+
+class AssistantChatTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        r = self.client.post("/api/auth/register/", {"username": "chatty", "password": "Str0ng-pass-123"}, format="json")
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + r.data["access"])
+
+    def chat(self, **body):
+        return self.client.post("/api/assistant/chat/", body, format="json")
+
+    def test_needs_login(self):
+        self.assertEqual(APIClient().post("/api/assistant/chat/", {"message": "hi"}, format="json").status_code, 401)
+
+    def test_says_so_when_the_key_is_missing(self):
+        with self.settings(GEMINI_API_KEY=""):
+            r = self.chat(message="hi")
+        self.assertEqual(r.status_code, 503)
+        self.assertIn("GEMINI_API_KEY", r.json()["detail"])
+
+    def test_rejects_empty_and_very_long_messages(self):
+        with self.settings(GEMINI_API_KEY="test-key"):
+            self.assertEqual(self.chat(message="   ").status_code, 400)
+            self.assertEqual(self.chat(message="x" * 501).status_code, 400)
+
+    def test_returns_the_reply_and_sends_facts_without_raw_descriptions(self):
+        from unittest import mock
+
+        seen = {}
+
+        def fake_ask(key, model, system, history, message, declarations, impls, transport=None):
+            seen.update(system=system, history=history, message=message, tools=sorted(impls))
+            return "Hello from Noto"
+
+        with self.settings(GEMINI_API_KEY="test-key"), mock.patch("tracker.views.ai.ask", fake_ask):
+            r = self.chat(message="Can I afford ₹500?", history=[
+                {"role": "assistant", "text": "stray first turn"}, {"role": "user", "text": "hi"}, {"role": "assistant", "text": "hey"},
+                {"role": "system", "text": "ignored"},
+            ])
+        self.assertEqual((r.status_code, r.json()["reply"]), (200, "Hello from Noto"))
+        self.assertEqual(seen["tools"], ["can_afford", "goal_eta"])
+        self.assertEqual([h["role"] for h in seen["history"]], ["user", "assistant"])  # starts with the user, bad roles dropped
+        self.assertIn("FACTS (JSON)", seen["system"])
+
+    def test_friendly_errors_pass_through(self):
+        from unittest import mock
+
+        def broken(*a, **k):
+            raise __import__("tracker.ai", fromlist=["AssistantError"]).AssistantError("Busy, try later.", 429)
+
+        with self.settings(GEMINI_API_KEY="test-key"), mock.patch("tracker.views.ai.ask", broken):
+            r = self.chat(message="hi")
+        self.assertEqual((r.status_code, r.json()["detail"]), (429, "Busy, try later."))
